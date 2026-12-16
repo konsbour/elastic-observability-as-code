@@ -6,7 +6,7 @@ run "defaults_produce_a_valid_plan" {
   command = plan
 
   assert {
-    condition     = elasticstack_elasticsearch_index_lifecycle.logs.delete[0].min_age == "7d"
+    condition     = one(flatten([elasticstack_elasticsearch_index_lifecycle.logs.delete])).min_age == "7d"
     error_message = "Default retention should delete indices after 7 days"
   }
 
@@ -24,7 +24,7 @@ run "retention_flows_into_ilm" {
   }
 
   assert {
-    condition     = elasticstack_elasticsearch_index_lifecycle.logs.delete[0].min_age == "30d"
+    condition     = one(flatten([elasticstack_elasticsearch_index_lifecycle.logs.delete])).min_age == "30d"
     error_message = "log_retention_days should set the ILM delete phase"
   }
 }
@@ -33,12 +33,12 @@ run "settings_wire_ilm_and_pipeline" {
   command = plan
 
   assert {
-    condition     = jsondecode(elasticstack_elasticsearch_component_template.logs_settings.template[0].settings)["index.default_pipeline"] == "lab-logs-parse"
+    condition     = jsondecode(one(flatten([elasticstack_elasticsearch_component_template.logs_settings.template])).settings)["index.default_pipeline"] == "lab-logs-parse"
     error_message = "lab-logs-* must use the parsing pipeline by default"
   }
 
   assert {
-    condition     = jsondecode(elasticstack_elasticsearch_component_template.logs_settings.template[0].settings)["index.lifecycle.name"] == "lab-logs"
+    condition     = jsondecode(one(flatten([elasticstack_elasticsearch_component_template.logs_settings.template])).settings)["index.lifecycle.name"] == "lab-logs"
     error_message = "lab-logs-* must use the lab-logs ILM policy"
   }
 }
