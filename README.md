@@ -55,7 +55,7 @@ cd terraform
 terraform init                       # downloads the elastic/elasticstack provider
 terraform plan                       # shows what will be created
 terraform apply                      # creates it
-cd .. && bash scripts/verify.sh      # end-to-end checks
+cd .. && bash scripts/verify.sh      # end-to-end checks (KEEP_TEST_DATA=1 keeps the sample logs for Kibana)
 ```
 
 ```
