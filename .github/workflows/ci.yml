@@ -1,0 +1,76 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: terraform
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff
+      - name: terraform init (no backend)
+        run: terraform init -backend=false -input=false
+      - name: terraform validate
+        run: terraform validate
+      - name: terraform test (unit tests, mocked provider)
+        run: terraform test
+      - name: tflint
+        run: docker run --rm -v "$PWD:/data" ghcr.io/terraform-linters/tflint:latest
+      - name: shellcheck
+        working-directory: .
+        run: shellcheck scripts/*.sh
+
+  apply:
+    # Real apply against Elasticsearch + Kibana, then end-to-end checks,
+    # then a second plan that must show no changes (no drift), then destroy.
+    needs: static
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # Lab passwords from docker-compose.yml; the provider reads these variables
+      ELASTICSEARCH_USERNAME: elastic
+      ELASTICSEARCH_PASSWORD: lab-elastic-pw
+      KIBANA_USERNAME: elastic
+      KIBANA_PASSWORD: lab-elastic-pw
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: Start Elasticsearch and Kibana
+        working-directory: .
+        run: |
+          sudo sysctl -w vm.max_map_count=262144
+          docker compose up -d
+          for i in $(seq 1 60); do
+            if curl -s -u "elastic:$ELASTICSEARCH_PASSWORD" http://localhost:5601/api/status | grep -q '"level":"available"'; then echo "Kibana ready"; exit 0; fi
+            sleep 10
+          done
+          docker compose logs --tail 100; exit 1
+      - name: terraform init
+        run: terraform init -input=false
+      - name: terraform apply
+        run: terraform apply -auto-approve -input=false
+      - name: End-to-end checks
+        working-directory: .
+        run: bash scripts/verify.sh
+      - name: No drift (second plan must be empty)
+        run: terraform plan -detailed-exitcode -input=false
+      - name: terraform destroy
+        if: always()
+        run: terraform destroy -auto-approve -input=false
+      - name: Container logs on failure
+        if: failure()
+        working-directory: .
+        run: docker compose logs --tail 200
