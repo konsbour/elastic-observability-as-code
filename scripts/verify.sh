@@ -56,6 +56,15 @@ expect "Data view 'APM traces'"              '"name":"APM traces"'   "$views"
 expect "Alerting rule 'Error spike in lab logs'" '"name":"Error spike in lab logs"' \
   "$(curl "$KIBANA/s/$SPACE/api/alerting/rules/_find?search_fields=name&search=Error")"
 
+# The test data stream uses the lab-logs index template; Elasticsearch refuses to delete
+# a template that a data stream still uses, so remove the test data unless asked to keep it
+# (KEEP_TEST_DATA=1 to look at the documents in Kibana).
+if [[ "${KEEP_TEST_DATA:-0}" != "1" ]]; then
+  curl -o /dev/null -X DELETE "$ES/_data_stream/lab-logs-app"
+  echo
+  echo "Test data stream lab-logs-app deleted (set KEEP_TEST_DATA=1 to keep it)."
+fi
+
 echo
 if [[ "$failed" -eq 0 ]]; then echo "All checks passed."; else echo "Some checks failed."; fi
 exit "$failed"
