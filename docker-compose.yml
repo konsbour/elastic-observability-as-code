@@ -1,34 +1,62 @@
-# Elasticsearch + Kibana for Terraform to configure. Lab only: security is off.
+# Elasticsearch + Kibana for Terraform to configure.
+# Security is on (users and passwords); HTTP is plain, so this is for a laptop or CI only.
+# The passwords below are lab defaults: override them with environment variables.
 name: elastic-observability-as-code
+
+x-passwords: &passwords
+  ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-lab-elastic-pw}
+  KIBANA_SYSTEM_PASSWORD: ${KIBANA_SYSTEM_PASSWORD:-lab-kibana-pw}
 
 services:
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTIC_VERSION}
     environment:
-      - discovery.type=single-node
-      - xpack.security.enabled=false
-      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+      <<: *passwords
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"
+      xpack.security.transport.ssl.enabled: "false"
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
     ports:
       - "9200:9200"
     healthcheck:
-      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'"]
+      test: ["CMD-SHELL", "curl -s -u elastic:$$ELASTIC_PASSWORD http://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'"]
       interval: 10s
       timeout: 5s
       retries: 30
 
-  kibana:
-    image: docker.elastic.co/kibana/kibana:${ELASTIC_VERSION}
-    environment:
-      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
-      # Alerting and connectors store encrypted saved objects; they need a fixed key
-      - XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY=lab-only-encryption-key-32-chars-min!
-    ports:
-      - "5601:5601"
+  # One-shot: give the built-in kibana_system user its password, then exit
+  setup:
+    image: curlimages/curl:latest
+    environment: *passwords
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        curl -s -f -u "elastic:$$ELASTIC_PASSWORD" -H 'Content-Type: application/json'
+        -X POST http://elasticsearch:9200/_security/user/kibana_system/_password
+        -d "{\"password\":\"$$KIBANA_SYSTEM_PASSWORD\"}" && echo "kibana_system password set"
     depends_on:
       elasticsearch:
         condition: service_healthy
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:${ELASTIC_VERSION}
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      ELASTICSEARCH_USERNAME: kibana_system
+      ELASTICSEARCH_PASSWORD: ${KIBANA_SYSTEM_PASSWORD:-lab-kibana-pw}
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-lab-elastic-pw}   # only used by the healthcheck below
+      # Fixed keys so alerting, connectors and sessions survive restarts (32+ characters)
+      XPACK_SECURITY_ENCRYPTIONKEY: lab-only-security-key-0123456789abcdef
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: lab-only-saved-objects-key-0123456789ab
+      XPACK_REPORTING_ENCRYPTIONKEY: lab-only-reporting-key-0123456789abcdef
+    ports:
+      - "5601:5601"
+    depends_on:
+      setup:
+        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "curl -s http://localhost:5601/api/status | grep -q '\"level\":\"available\"'"]
+      test: ["CMD-SHELL", "curl -s -u elastic:$$ELASTIC_PASSWORD http://localhost:5601/api/status | grep -q '\"level\":\"available\"'"]
       interval: 15s
       timeout: 5s
       retries: 40

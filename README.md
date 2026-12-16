@@ -45,7 +45,11 @@ flowchart LR
 Requirements: Docker with Compose, Terraform 1.7+. No Docker locally? Use **GitHub Codespaces** (Code → Codespaces → Create codespace); Terraform can be added with `sudo apt-get install terraform` after adding the HashiCorp apt repository.
 
 ```bash
-docker compose up -d                 # Elasticsearch + Kibana, wait until Kibana is "available"
+docker compose up -d                 # Elasticsearch + Kibana with security on, wait until Kibana is "available"
+
+# Credentials for Terraform come from the environment, never from the code
+export ELASTICSEARCH_USERNAME=elastic ELASTICSEARCH_PASSWORD=lab-elastic-pw
+export KIBANA_USERNAME=elastic        KIBANA_PASSWORD=lab-elastic-pw
 
 cd terraform
 terraform init                       # downloads the elastic/elasticstack provider
@@ -89,7 +93,7 @@ Change something (for example `-var log_retention_days=30`) and run `terraform p
 ## Notes
 
 - **State**: the lab keeps Terraform state locally (`terraform.tfstate`). A team would use a remote backend with locking (S3 + DynamoDB, Terraform Cloud, ...) so two people cannot apply at the same time.
-- **Security**: the lab runs Elasticsearch without security to stay short. With security on, the provider takes `username`/`password` or an `api_key`, read from environment variables (`ELASTICSEARCH_USERNAME`, ...) rather than written in the code.
+- **Security**: Elasticsearch runs with security on. A one-shot `setup` container sets the password of the built-in `kibana_system` user, and Kibana uses fixed encryption keys so alerting rules and connectors survive restarts. Terraform reads `ELASTICSEARCH_USERNAME` / `ELASTICSEARCH_PASSWORD` and `KIBANA_USERNAME` / `KIBANA_PASSWORD` from the environment. The passwords in `docker-compose.yml` are lab defaults; HTTP is not encrypted, so a real deployment adds TLS and a dedicated, least-privilege user or an API key for Terraform.
 - Pairs with [elastic-apm-lab](https://github.com/konsbour/elastic-apm-lab): point `elasticsearch_url` and `kibana_url` at that stack and the `APM traces` data view shows its traces.
 
 ## Next steps
